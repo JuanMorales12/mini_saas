@@ -2,7 +2,7 @@
 
 import { signIn } from "../actions/auth";
 import Link from "next/link";
-import { useState } from "react";
+import { Suspense, useState } from "react";
 import { useSearchParams } from "next/navigation";
 
 /**
@@ -10,6 +10,14 @@ import { useSearchParams } from "next/navigation";
  * Modern authentication page with glassmorphism design
  */
 export default function LoginPage() {
+  return (
+    <Suspense fallback={null}>
+      <LoginForm />
+    </Suspense>
+  )
+}
+
+function LoginForm() {
   const [isLoading, setIsLoading] = useState(false)
   const searchParams = useSearchParams()
   const error = searchParams.get('error')
