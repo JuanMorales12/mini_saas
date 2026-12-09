@@ -195,6 +195,57 @@ async function handlePaymentFailed(invoice: Stripe.Invoice) {
   }
 }
 
+function isUniqueViolation(error: { code?: string; message?: string }): boolean {
+  return (
+    error.code === '23505' ||
+    (error.message?.toLowerCase().includes('duplicate key') ?? false)
+  )
+}
+
+type EventClaim = 'claimed' | 'duplicate' | 'untracked'
+
+/**
+ * Record the Stripe event id before handling it.
+ * A unique violation means this delivery was already processed.
+ * Any other recording error is ignored so a missing table cannot block billing.
+ */
+async function claimStripeEvent(event: Stripe.Event): Promise<EventClaim> {
+  const supabase = createAdminClient()
+  const { error } = await supabase.from('stripe_webhook_events').insert({
+    id: event.id,
+    type: event.type,
+  })
+
+  if (!error) {
+    return 'claimed'
+  }
+
+  if (isUniqueViolation(error)) {
+    console.log('↩️ Duplicate Stripe event skipped:', event.id)
+    return 'duplicate'
+  }
+
+  console.error(
+    'Could not record Stripe event id; processing anyway:',
+    error.code,
+    error.message
+  )
+  return 'untracked'
+}
+
+/** Drop the claim so Stripe can retry a handler that threw. */
+async function releaseStripeEvent(eventId: string) {
+  const supabase = createAdminClient()
+  const { error } = await supabase
+    .from('stripe_webhook_events')
+    .delete()
+    .eq('id', eventId)
+
+  if (error) {
+    console.error('Failed to release Stripe event id for retry:', error.message)
+  }
+}
+
 /**
  * Main webhook handler
  * Routes events to the appropriate handler
@@ -202,7 +253,14 @@ async function handlePaymentFailed(invoice: Stripe.Invoice) {
 export async function handleStripeWebhook(
   event: Stripe.Event
 ): Promise<{ success: boolean; error?: string }> {
+  let claim: EventClaim = 'untracked'
+
   try {
+    claim = await claimStripeEvent(event)
+    if (claim === 'duplicate') {
+      return { success: true }
+    }
+
     switch (event.type) {
       case 'checkout.session.completed':
         await handleCheckoutSessionCompleted(
@@ -232,6 +290,9 @@ export async function handleStripeWebhook(
 
     return { success: true }
   } catch (error) {
+    if (claim === 'claimed') {
+      await releaseStripeEvent(event.id)
+    }
     console.error('Webhook error:', error)
     return {
       success: false,

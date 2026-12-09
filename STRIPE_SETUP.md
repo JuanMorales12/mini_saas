@@ -153,6 +153,8 @@ Your `.env.local` should now look like this:
 # Supabase Configuration
 NEXT_PUBLIC_SUPABASE_URL=https://your-project.supabase.co
 NEXT_PUBLIC_SUPABASE_ANON_KEY=your-anon-key
+# Server only. Webhooks and billing writes. Never expose in the browser.
+SUPABASE_SERVICE_ROLE_KEY=your-service-role-key
 
 # Stripe Configuration
 NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY=pk_test_51...

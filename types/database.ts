@@ -23,6 +23,12 @@ export interface User {
   updated_at: string
 }
 
+export interface StripeWebhookEvent {
+  id: string
+  type: string
+  processed_at: string
+}
+
 export interface Subscription {
   id: string
   user_id: string

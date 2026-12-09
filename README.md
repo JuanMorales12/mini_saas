@@ -71,7 +71,8 @@ npm install
 2. Go to **SQL Editor** and run the contents of `supabase/schema.sql`
 3. Get your credentials:
    - Go to **Settings** → **API**
-   - Copy `Project URL` and `anon/public` key
+   - Copy `Project URL`, the `anon` key, and the `service_role` key
+   - The service role key stays on the server (webhooks and billing writes). Do not expose it in the browser.
 
 ### 4. Stripe Setup
 
@@ -136,6 +137,7 @@ npm install
 # Supabase
 NEXT_PUBLIC_SUPABASE_URL=https://your-project.supabase.co
 NEXT_PUBLIC_SUPABASE_ANON_KEY=your-anon-key
+SUPABASE_SERVICE_ROLE_KEY=your-service-role-key
 
 # Stripe
 NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY=pk_test_xxx
@@ -212,6 +214,8 @@ stripe listen --forward-to localhost:3000/api/stripe/webhook
 | `customer.subscription.deleted` | Downgrade to free plan |
 | `invoice.payment_failed` | Mark subscription as past_due |
 
+A repeated delivery of the same Stripe event id is ignored.
+
 ## Plan-based Access Control
 
 ### Example: Limit Features by Plan
@@ -269,17 +273,21 @@ export async function getAdvancedAnalytics() {
 
 ## Database Schema
 
-See [supabase/schema.sql](./supabase/schema.sql) for the complete schema.
+See [supabase/schema.sql](./supabase/schema.sql) for the complete schema. [ARCHITECTURE.md](./ARCHITECTURE.md) describes the request flow. [STRIPE_SETUP.md](./STRIPE_SETUP.md) is the longer Stripe setup walkthrough.
 
 ### Tables
 
 **users**
 - Extends Supabase auth.users
 - Stores: plan, subscription_status, stripe_customer_id, current_period_end
+- A signed-in user can read their own row. Billing columns are updated only by the server, with the service role.
 
-**subscriptions** (optional)
-- Stores detailed subscription history
+**subscriptions**
+- Stores subscription history
 - Links to Stripe subscription ID
+
+**stripe_webhook_events**
+- Stores processed Stripe event IDs so a duplicate delivery is skipped
 
 ## Common Issues
 
@@ -309,5 +317,3 @@ MIT
 ---
 
 **Built with Next.js, Stripe, and Supabase**
-
-Perfect for your portfolio and real-world SaaS applications.

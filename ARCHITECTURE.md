@@ -304,7 +304,7 @@ All checks happen SERVER-SIDE
 │     └─ Check authentication on protected routes        │
 │                                                          │
 │  2. Row-Level Security (RLS)                            │
-│     └─ Users can only access their own data            │
+│     └─ Own rows only; billing writes use service role   │
 │                                                          │
 │  3. Server Actions                                      │
 │     └─ All business logic runs server-side             │
@@ -361,7 +361,6 @@ All checks happen SERVER-SIDE
 
 ### Future Optimizations
 - Redis cache for subscription status
-- Webhook idempotency (prevent duplicate processing)
 - Database indexes on frequently queried fields
 - Rate limiting on webhooks
 - CDN for static assets

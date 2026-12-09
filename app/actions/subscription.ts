@@ -1,7 +1,7 @@
 'use server'
 
 import { stripe } from '@/lib/stripe/config'
-import { createClient } from '@/lib/supabase/server'
+import { createAdminClient, createClient } from '@/lib/supabase/server'
 import { redirect } from 'next/navigation'
 
 /**
@@ -40,11 +40,35 @@ export async function createCheckoutSession(priceId: string) {
 
     customerId = customer.id
 
-    // Save customer ID to database
-    await supabase
+    // Billing columns are not writable by the signed-in user. The service
+    // role bypasses RLS. Only fill the customer id when it is still empty
+    // so a second request cannot overwrite one that was just saved.
+    const admin = createAdminClient()
+    const { data: saved, error: saveError } = await admin
       .from('users')
       .update({ stripe_customer_id: customerId })
       .eq('id', user.id)
+      .is('stripe_customer_id', null)
+      .select('stripe_customer_id')
+      .maybeSingle()
+
+    if (saveError) {
+      throw new Error('Failed to save billing customer')
+    }
+
+    if (!saved?.stripe_customer_id) {
+      const { data: existing, error: readError } = await admin
+        .from('users')
+        .select('stripe_customer_id')
+        .eq('id', user.id)
+        .maybeSingle()
+
+      if (readError || !existing?.stripe_customer_id) {
+        throw new Error('Failed to save billing customer')
+      }
+
+      customerId = existing.stripe_customer_id
+    }
   }
 
   // Create checkout session
