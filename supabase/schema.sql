@@ -2,7 +2,7 @@
 -- MINI SAAS DATABASE SCHEMA
 -- ========================================
 -- This schema creates the tables needed for a SaaS with Stripe subscriptions
--- Run this in your Supabase SQL Editor
+-- Run this in your Supabase SQL Editor. Safe to re-run.
 
 -- ========================================
 -- 1. USERS TABLE
@@ -22,17 +22,26 @@ CREATE TABLE IF NOT EXISTS public.users (
 -- Enable Row Level Security (RLS)
 ALTER TABLE public.users ENABLE ROW LEVEL SECURITY;
 
--- RLS Policy: Users can only read their own data
+-- Signed-in users can read their own row.
+DROP POLICY IF EXISTS "Users can read own data" ON public.users;
 CREATE POLICY "Users can read own data"
   ON public.users
   FOR SELECT
-  USING (auth.uid() = id);
+  TO authenticated
+  USING ((select auth.uid()) = id);
 
--- RLS Policy: Users can update their own data
-CREATE POLICY "Users can update own data"
-  ON public.users
-  FOR UPDATE
-  USING (auth.uid() = id);
+-- Billing columns are not user-writable.
+-- plan, subscription_status, stripe_customer_id, and current_period_end
+-- are written only by server code using the service role (Stripe webhooks
+-- and the checkout action that stores a new customer id). The service role
+-- bypasses RLS. There is no UPDATE policy for authenticated users: a policy
+-- of USING (auth.uid() = id) would let anyone set plan = 'pro_monthly'
+-- with the anon key.
+DROP POLICY IF EXISTS "Users can update own data" ON public.users;
+
+-- Table-level UPDATE covers every column, including billing fields.
+-- Revoke it from client roles. service_role keeps its own grant.
+REVOKE UPDATE ON TABLE public.users FROM PUBLIC, anon, authenticated;
 
 -- ========================================
 -- 2. SUBSCRIPTIONS TABLE (Optional but Pro)
@@ -54,11 +63,13 @@ CREATE TABLE IF NOT EXISTS public.subscriptions (
 -- Enable Row Level Security (RLS)
 ALTER TABLE public.subscriptions ENABLE ROW LEVEL SECURITY;
 
--- RLS Policy: Users can only read their own subscriptions
+-- Users can read their own subscription rows. Writes are server-only.
+DROP POLICY IF EXISTS "Users can read own subscriptions" ON public.subscriptions;
 CREATE POLICY "Users can read own subscriptions"
   ON public.subscriptions
   FOR SELECT
-  USING (auth.uid() = user_id);
+  TO authenticated
+  USING ((select auth.uid()) = user_id);
 
 -- ========================================
 -- 3. FUNCTION: Auto-create user profile
@@ -104,6 +115,22 @@ CREATE TRIGGER set_updated_at
   BEFORE UPDATE ON public.subscriptions
   FOR EACH ROW
   EXECUTE FUNCTION public.handle_updated_at();
+
+-- ========================================
+-- STRIPE WEBHOOK EVENTS
+-- ========================================
+-- One row per processed Stripe event id. A duplicate delivery hits the
+-- primary key and is skipped. Only the service role can write this table.
+CREATE TABLE IF NOT EXISTS public.stripe_webhook_events (
+  id TEXT PRIMARY KEY,
+  type TEXT NOT NULL,
+  processed_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT NOW()
+);
+
+ALTER TABLE public.stripe_webhook_events ENABLE ROW LEVEL SECURITY;
+
+REVOKE ALL ON TABLE public.stripe_webhook_events FROM PUBLIC, anon, authenticated;
+GRANT SELECT, INSERT, DELETE ON TABLE public.stripe_webhook_events TO service_role;
 
 -- ========================================
 -- 5. INDEXES for better performance
